@@ -1,0 +1,5 @@
+# Deliberately bare: no curl, ca-certificates or xz-utils, so the e2e test proves that install()
+# brings in everything it needs to download and unpack the Node.js release.
+FROM debian:12-slim
+
+CMD ["sleep", "infinity"]
