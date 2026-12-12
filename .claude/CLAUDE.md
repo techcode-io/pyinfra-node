@@ -40,18 +40,25 @@ Source lives under `src/pyinfra_node/` (src layout, `uv_build` backend):
 
 - **`tasks.py`** — the two public deploy functions, `install()` and `uninstall()`. `install()` is
   idempotent and does everything in one call: installs `DEFAULT_PREREQUISITES` with `apt`, then
-  (only when needed — see below) runs `_install_script()`, then links `node`, `npm`, `npx` into `/usr/local/bin` (always, so a
-  deleted link is repaired). `uninstall()` removes the links and `/opt/nodejs`, but deliberately
-  leaves the apt prerequisites (shared system packages); it also clears `/opt/nodejs.new` and
-  `/opt/nodejs.old` in case a run was interrupted mid-swap.
-- **`_install_script()`** downloads, verifies and installs the release as **one** `server.shell`
-  operation, on purpose. pyinfra builds the operation list before anything runs on the host, so
-  separate operations can't share a `mktemp -d` path. Don't split it back into
-  `files.download` + `server.shell` steps over a fixed directory: `files.download` skips files that
-  already exist. A fixed path would let a failed run's leftovers (a stale `SHASUMS256.txt`, a
-  truncated archive) break every later run. If it were under `/tmp`, another local user could plant
-  a release root then installs. The script unpacks into `/opt/nodejs.new` and only then swaps it in
-  with `mv`, so a failed upgrade keeps the previous install.
+  (only when needed — see below) downloads, verifies and installs the release, then links `node`,
+  `npm`, `npx` into `/usr/local/bin` (always, so a deleted link is repaired). `uninstall()` removes
+  the links, `/opt/nodejs` and the download cache, but deliberately leaves the apt prerequisites
+  (shared system packages); it also clears `/opt/nodejs.new` and `/opt/nodejs.old` in case a run
+  was interrupted mid-swap.
+- **The release install** is three operations: `files.download` of the archive into `CACHE_DIR`
+  (`/var/cache/pyinfra-node`), then a `server.shell` that unpacks it into `/opt/nodejs.new`, swaps
+  it in with `mv` (a failed upgrade keeps the previous install) and deletes the archive. Two things
+  make the download safe; keep both:
+  - `sha256sum=` comes from `_release_sha256()`, which fetches `SHASUMS256.txt` **on the machine
+    running pyinfra** (cached per version) while the operations are built. Without a checksum,
+    `files.download` skips any file already at `dest`, so a failed run's truncated archive would
+    break every later run; with it, a mismatching file is downloaded again and the download is
+    verified.
+  - `temp_dir=CACHE_DIR`: by default `files.download` writes curl's output to a predictable
+    `/tmp/pyinfra-<sha1>` path that another local user could plant. Needs `pyinfra>=3.4`.
+  Removing the archive is part of the shell step, not a `files.file(present=False)`: pyinfra reads
+  facts when it builds operations, before the download runs, so that operation would see no file
+  and do nothing.
 - **`DEFAULT_PREREQUISITES`** covers both halves of the job: `ca-certificates`, `curl`, `tar`,
   `xz-utils` to fetch/verify/unpack, and `libatomic1` + `libstdc++6`, which the official binaries
   link dynamically. `libatomic1` is missing on `debian:12-slim` and `node` then fails with

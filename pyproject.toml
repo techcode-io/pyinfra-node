@@ -32,7 +32,7 @@ classifiers = [
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "pyinfra>=3", # MIT
+    "pyinfra>=3.4", # MIT
 ]
 
 [project.urls]

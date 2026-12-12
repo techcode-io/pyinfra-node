@@ -1,5 +1,7 @@
+from functools import cache
 from types import MappingProxyType
 from typing import Final
+from urllib.request import urlopen
 
 from pyinfra.api import deploy
 from pyinfra.context import host
@@ -11,6 +13,10 @@ from pyinfra_node.facts import INSTALL_DIR, NodeVersion
 BIN_DIR: Final[str] = "/usr/local/bin"
 DIST_URL: Final[str] = "https://nodejs.org/dist"
 BINARIES: Final[tuple[str, ...]] = ("node", "npm", "npx")
+# Holds the downloaded archive until it is unpacked.
+CACHE_DIR: Final[str] = "/var/cache/pyinfra-node"
+STAGING_DIR: Final[str] = f"{INSTALL_DIR}.new"
+PREVIOUS_DIR: Final[str] = f"{INSTALL_DIR}.old"
 
 DEFAULT_VERSION: Final[str] = "26.15.0"
 # Packages needed to download, verify and unpack the release (ca-certificates, curl, tar,
@@ -46,34 +52,23 @@ def _node_arch() -> str:
         ) from None
 
 
-def _install_script(version: str, arch: str) -> str:
+@cache
+def _release_sha256(version: str, archive: str) -> str:
     """
-    Build the shell script installing a Node.js release into INSTALL_DIR.
+    Read the archive's SHA-256 from the release's `SHASUMS256.txt`, on the machine running pyinfra.
 
-    It runs as a single operation so that every step shares one private scratch directory:
-    - `mktemp -d` gives a fresh, root-owned directory on every run, so nothing left behind by a
-      failed run (or planted by another local user) is ever reused or trusted;
-    - the archive is checked against the release's `SHASUMS256.txt` before it is unpacked;
-    - the release is unpacked next to INSTALL_DIR and only swapped in once complete, so a failed
-      upgrade keeps the previous install working.
+    Knowing the checksum before anything runs on the host lets `files.download` both verify the
+    download and reject a stale or tampered file already at its destination. Cached so a deploy
+    against many hosts fetches it once per version.
     """
-    archive = f"node-v{version}-linux-{arch}.tar.xz"
-    release_url = f"{DIST_URL}/v{version}"
-    staging_dir = f"{INSTALL_DIR}.new"
-    previous_dir = f"{INSTALL_DIR}.old"
-    return f"""set -eu
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
-curl -fsSL --retry 3 -o "$tmp/{archive}" {release_url}/{archive}
-curl -fsSL --retry 3 -o "$tmp/SHASUMS256.txt" {release_url}/SHASUMS256.txt
-cd "$tmp"
-awk -v f={archive} '$2 == f' SHASUMS256.txt | sha256sum -c -
-rm -rf {staging_dir} {previous_dir}
-mkdir -p {staging_dir}
-tar -xJf "$tmp/{archive}" --strip-components=1 --no-same-owner -C {staging_dir}
-if [ -e {INSTALL_DIR} ]; then mv {INSTALL_DIR} {previous_dir}; fi
-mv {staging_dir} {INSTALL_DIR}
-rm -rf {previous_dir}"""
+    url = f"{DIST_URL}/v{version}/SHASUMS256.txt"
+    with urlopen(url, timeout=30) as response:
+        shasums = response.read().decode()
+    for line in shasums.splitlines():
+        fields = line.split()
+        if len(fields) == 2 and fields[1] == archive:
+            return fields[0]
+    raise ValueError(f"{archive} is not listed in {url}")
 
 
 @deploy("Install Node.js")
@@ -87,9 +82,34 @@ def install(version: str = DEFAULT_VERSION):
     )
 
     if host.get_fact(NodeVersion) != version:
+        archive = f"node-v{version}-linux-{_node_arch()}.tar.xz"
+        archive_path = f"{CACHE_DIR}/{archive}"
+        # A root-owned directory, not /tmp, for both the download and curl's temporary file:
+        # another local user cannot plant either, and the checksum rejects any stale leftover.
+        files.directory(
+            name=f"Create {CACHE_DIR}",
+            path=CACHE_DIR,
+            mode="700",
+        )
+        files.download(
+            name="Download Node.js release",
+            src=f"{DIST_URL}/v{version}/{archive}",
+            dest=archive_path,
+            sha256sum=_release_sha256(version, archive),
+            temp_dir=CACHE_DIR,
+        )
+        # Unpack next to INSTALL_DIR and only swap it in once complete, so a failed upgrade keeps
+        # the previous install working. Commands run in order and stop at the first failure.
         server.shell(
-            name="Download, verify and install Node.js release",
-            commands=[_install_script(version, _node_arch())],
+            name="Install Node.js release",
+            commands=[
+                f"rm -rf {STAGING_DIR} {PREVIOUS_DIR}",
+                f"mkdir {STAGING_DIR}",
+                f"tar -xJf {archive_path} --strip-components=1 --no-same-owner -C {STAGING_DIR}",
+                f"if [ -e {INSTALL_DIR} ]; then mv {INSTALL_DIR} {PREVIOUS_DIR}; fi",
+                f"mv {STAGING_DIR} {INSTALL_DIR}",
+                f"rm -rf {PREVIOUS_DIR} {archive_path}",
+            ],
         )
 
     for binary in BINARIES:
@@ -109,7 +129,7 @@ def uninstall():
             present=False,
         )
 
-    for path in (INSTALL_DIR, f"{INSTALL_DIR}.new", f"{INSTALL_DIR}.old"):
+    for path in (INSTALL_DIR, STAGING_DIR, PREVIOUS_DIR, CACHE_DIR):
         files.directory(
             name=f"Remove {path}",
             path=path,

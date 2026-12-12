@@ -60,14 +60,15 @@
 - They take explicit keyword arguments instead of reading `host.data`, so any inventory can use them.
 - `install()` installs the prerequisites with `apt` (`DEFAULT_PREREQUISITES`: `ca-certificates`, `curl`,
   `libatomic1`, `libstdc++6`, `tar`, `xz-utils`).
-- It then downloads `node-v<version>-linux-<arch>.tar.xz` and `SHASUMS256.txt` from `https://nodejs.org/dist/` into a
-  fresh private temporary directory, verifies the checksum, unpacks the release into `/opt/nodejs` and links `node`,
-  `npm` and `npx` into `/usr/local/bin`.
+- It then reads the archive checksum from the release's `SHASUMS256.txt` (fetched by the machine running pyinfra),
+  downloads `node-v<version>-linux-<arch>.tar.xz` from `https://nodejs.org/dist/` into `/var/cache/pyinfra-node`,
+  verifies it, unpacks the release into `/opt/nodejs`, deletes the archive and links `node`, `npm` and `npx` into
+  `/usr/local/bin`. A leftover archive from a failed run is downloaded again if its checksum does not match.
 - Before downloading, it checks the currently installed version using a pyinfra fact and skips the download entirely if
   it already matches. A `node` that is present but cannot run counts as not installed, so `install()` repairs it.
 - Installing another version unpacks it next to `/opt/nodejs` and swaps it in only once complete: if the download,
   checksum or unpack fails, the previous install keeps working.
-- `uninstall()` removes the links from `/usr/local/bin` and the `/opt/nodejs` directory. It leaves the prerequisites
+- `uninstall()` removes the links from `/usr/local/bin`, the `/opt/nodejs` directory and `/var/cache/pyinfra-node`. It leaves the prerequisites
   installed, since other software may use them.
 
 ### How to install Node.js
