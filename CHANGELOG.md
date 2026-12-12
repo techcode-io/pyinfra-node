@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
 ### Added
 
 - `install()`: an idempotent pyinfra deploy function that installs the `apt` prerequisites, downloads
@@ -20,4 +22,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cache.
 - Support for Python 3.12 to 3.15, managing Debian and Ubuntu hosts.
 
-[Unreleased]: https://github.com/techcode-io/pyinfra-node/commits/main
+[Unreleased]: https://github.com/techcode-io/pyinfra-node/compare/0.1.0...HEAD
+[0.1.0]: https://github.com/techcode-io/pyinfra-node/releases/tag/0.1.0
