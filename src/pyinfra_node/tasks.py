@@ -18,7 +18,7 @@ CACHE_DIR: Final[str] = "/var/cache/pyinfra-node"
 STAGING_DIR: Final[str] = f"{INSTALL_DIR}.new"
 PREVIOUS_DIR: Final[str] = f"{INSTALL_DIR}.old"
 
-DEFAULT_VERSION: Final[str] = "26.15.0"
+DEFAULT_VERSION: Final[str] = "26.15.1"
 # Packages needed to download, verify and unpack the release (ca-certificates, curl, tar,
 # xz-utils) and to run it: the official binaries link dynamically against libatomic and libstdc++.
 DEFAULT_PREREQUISITES: Final[tuple[str, ...]] = (

@@ -108,13 +108,13 @@ uninstall()
 from pyinfra_node import install
 
 install(
-    version="26.15.0",
+    version="26.15.1",
 )
 ```
 
 | Function  | Parameter | Default   | Description                                   |
 |-----------|-----------|-----------|-----------------------------------------------|
-| `install` | `version` | `26.15.0` | Node.js release version to download (no `v`)  |
+| `install` | `version` | `26.15.1` | Node.js release version to download (no `v`)  |
 
 - Global packages installed with `npm install -g` go to `/opt/nodejs/lib/node_modules` and are removed by
   `uninstall()` or by installing another version; their executables land in `/opt/nodejs/bin`, which is not linked
